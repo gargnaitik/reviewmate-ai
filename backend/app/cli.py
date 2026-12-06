@@ -25,20 +25,31 @@ def render(s: ReviewState, seconds: float) -> str:
     for sk in s.skipped:
         out.append(f"  skip  {sk.path}  ({sk.reason})")
 
+    if s.ci:
+        out.append(f"CI: {s.ci.get('state')} ({len(s.ci.get('checks', []))} checks)")
+
     commentable = {f.path: set(annotate(f.patch or "")[1]) for f in s.files}
-    findings = sorted(s.findings, key=lambda f: (SEVERITY_ORDER[f.severity], f.path, f.line))
+    kept = {f.id for f in s.comments}
+    # Kept comments first, refuted ones after so you can see what the verifier removed.
+    findings = sorted(s.findings, key=lambda f: (f.id not in kept, SEVERITY_ORDER[f.severity], f.path, f.line))
     if not findings:
         out.append("\nNo problems found.")
     for f in findings:
         warn = "" if f.line in commentable.get(f.path, set()) else "  [line not in diff]"
-        out.append(f"\n[{f.severity.upper()} · {f.category} · conf {f.confidence:.2f}] {f.path}:{f.line}{warn}")
+        v = s.verdict_for(f.id)
+        tag = f" · {v.verdict.upper()}" if v else ""
+        out.append(f"\n[{f.severity.upper()} · {f.category} · conf {f.confidence:.2f}{tag}] {f.path}:{f.line}{warn}")
         out.append(f"  {f.title}")
-        out.append(f"  {f.explanation}")
-        if f.suggestion:
-            out.append(f"  Fix: {f.suggestion}")
+        if f.id in kept:
+            out.append(f"  {f.explanation}")
+            if f.suggestion:
+                out.append(f"  Fix: {f.suggestion}")
+        if v:
+            out.append(f"  Verifier: {v.reason}")
     if s.errors:
         out.append("\nERRORS  " + "; ".join(s.errors))
-    out.append(f"\n{len(findings)} comment(s) · {seconds:.1f}s · tokens in {s.tokens_in:,} / out {s.tokens_out:,}")
+    out.append(f"\n{len(s.comments)} comment(s) kept of {len(s.findings)} found · {seconds:.1f}s · "
+               f"tokens in {s.tokens_in:,} / out {s.tokens_out:,}")
     return "\n".join(out)
 
 

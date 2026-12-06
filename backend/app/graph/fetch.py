@@ -59,4 +59,11 @@ async def fetch_pr(state: ReviewState) -> dict:
         )
         for f in raw_files
     ]
-    return {"pr": pr, "files": files}
+    # CI is extra context, never a reason to fail the review.
+    update: dict = {"pr": pr, "files": files}
+    if pr.head_sha:
+        try:
+            update["ci"] = await call_tool("get_ci_results", {"owner": owner, "repo": repo, "sha": pr.head_sha})
+        except Exception as e:  # noqa: BLE001
+            update["errors"] = [f"CI results unavailable ({type(e).__name__})"]
+    return update

@@ -63,4 +63,4 @@ def route_to_reviewers(state: ReviewState) -> list[Send] | str:
         return END
     if not state.files or state.pr is None:
         return "guard_output"
-    return [Send("review_file", ReviewFileTask(pr=state.pr, file=f)) for f in state.files]
+    return [Send("review_file", ReviewFileTask(pr=state.pr, file=f, ci=state.ci)) for f in state.files]

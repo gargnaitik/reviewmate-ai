@@ -9,3 +9,5 @@ __pycache__/
 *.egg-info/
 .DS_Store
 evals/results/
+evals/.llm_cache/
+evals/dataset.dry-run.jsonl

@@ -17,10 +17,16 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     # The reviewer does the hard reasoning, so it gets the largest free model.
     reviewer_model: str = "openai/gpt-oss-120b"
+    verifier_model: str = "openai/gpt-oss-120b"
 
     # Official GitHub MCP server (hosted, streamable HTTP). Empty token = use `gh auth token`.
     github_token: str = ""
     github_mcp_url: str = "https://api.githubcopilot.com/mcp/"
+    # Self-written MCP servers (streamable HTTP). Defaults match scripts/dev_servers.sh.
+    repo_context_mcp_url: str = "http://127.0.0.1:8010/repo_context/mcp"
+    ci_results_mcp_url: str = "http://127.0.0.1:8010/ci_results/mcp"
+    # Shared secret sent as "Authorization: Bearer ..." to our MCP servers (deployed only)
+    mcp_auth_token: str = ""
 
     # Review limits. They keep one review inside Groq's free tokens-per-minute budget.
     max_files: int = 12  # files reviewed per PR, largest changes first

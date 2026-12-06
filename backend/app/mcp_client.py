@@ -37,7 +37,10 @@ def github_token() -> str:
 
 def server_config() -> dict[str, dict]:
     s = get_settings()
+    ours = {"headers": {"Authorization": f"Bearer {s.mcp_auth_token}"}} if s.mcp_auth_token else {}
     return {
+        "repo_context": {"url": s.repo_context_mcp_url, "transport": "streamable_http", **ours},
+        "ci_results": {"url": s.ci_results_mcp_url, "transport": "streamable_http", **ours},
         "github": {
             "url": s.github_mcp_url,
             "transport": "streamable_http",
@@ -66,15 +69,22 @@ async def load_mcp_tools() -> dict[str, BaseTool]:
 
 
 def parse_result(result: Any) -> Any:
-    """MCP tools return content blocks; GitHub's carry JSON in their text."""
+    """MCP tools return content blocks carrying JSON text. A tool that returns a
+    list (ours, via FastMCP) sends one block per item, so several blocks = a list."""
+
+    def load(text: str) -> Any:
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text
+
     if isinstance(result, list):
         texts = [b.get("text", "") for b in result if isinstance(b, dict) and b.get("type") == "text"]
-        result = "".join(texts)
+        if len(texts) == 1:
+            return load(texts[0])
+        return [load(t) for t in texts]
     if isinstance(result, str):
-        try:
-            return json.loads(result)
-        except json.JSONDecodeError:
-            return result
+        return load(result)
     return result
 
 
