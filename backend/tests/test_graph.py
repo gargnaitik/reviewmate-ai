@@ -3,12 +3,12 @@
 import pytest
 
 from app import context
-from app.context import called_symbols, hunk_ranges
+from app.context import called_symbols, constant_names, gather_context, hunk_ranges
 from app.diff import annotate
 from app.graph import fetch, reviewer, verifier
 from app.graph.build import build_graph
 from app.graph.planner import skip_reason
-from app.graph.state import (ChangedFile, FileReview, ReviewerFinding, ReviewState, VerifierReport,
+from app.graph.state import (ChangedFile, FileReview, PullRequest, ReviewerFinding, ReviewState, VerifierReport,
                              VerifierVerdict)
 
 PATCH = """@@ -10,3 +10,4 @@ def f():
@@ -158,3 +158,28 @@ def test_enforce_holds_verifier_to_its_evidence():
     assert enforce(v("uncertain")) == "refuted"
     assert enforce(v("uncertain", missing="auth.check")) == "uncertain"
     assert enforce(v("refuted", scenario="x")) == "refuted"
+
+
+def test_constant_names():
+    assert constant_names("x = DISCOUNTS.get(code)", "if RATE > MAX_RATE: X1", exclude={"RATE"}) == ["DISCOUNTS", "MAX_RATE"]
+
+
+async def test_context_follows_constants_one_hop(monkeypatch):
+    """A test calls apply_discount; apply_discount reads DISCOUNTS: both are shown."""
+    asked = []
+
+    async def fake_call_tool(name, args):
+        asked.append(args.get("symbol"))
+        if name == "find_definitions" and args["symbol"] == "apply_discount":
+            return [{"path": "app/pricing.py", "line": 9, "code": "    9  def apply_discount(c, code):\n   10      pct = DISCOUNTS.get(code)"}]
+        if name == "find_definitions" and args["symbol"] == "DISCOUNTS":
+            return {"path": "app/pricing.py", "line": 2, "code": '    2  DISCOUNTS = {"SAVE5": 5}'}
+        return []
+
+    monkeypatch.setattr(context, "call_tool", fake_call_tool)
+    pr = PullRequest(owner="o", repo="r", number=1, title="t", body="", author="a", head_sha="s", head_ref="h", base_ref="m")
+    f = ChangedFile(path="tests/test_app.py", status="added",
+                    patch='@@ -0,0 +1,2 @@\n+def test_save5():\n+    assert pricing.apply_discount(1000, "save5") == 950')
+    text, notes = await gather_context(pr, f, None)
+    assert asked == ["apply_discount", "DISCOUNTS"]
+    assert '"SAVE5": 5' in text and not notes

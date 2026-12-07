@@ -7,7 +7,10 @@ the same PR always gets the same context (reproducible evals).
 What a reviewer gets beyond the diff:
 1. the code around each hunk (whole functions, not GitHub's 3 lines of context);
 2. definitions of functions the change calls but doesn't define;
-3. CI failures that mention this file.
+3. module-level constants (UPPER_CASE) used by the change or by those
+   definitions, one hop: a definition that reads DISCOUNTS is half a story
+   without DISCOUNTS;
+4. CI failures that mention this file.
 """
 
 import keyword
@@ -24,6 +27,9 @@ log = logging.getLogger("reviewmate.context")
 AROUND = 30  # lines of code shown above and below each hunk
 MAX_SURROUNDING_LINES = 250
 MAX_SYMBOLS = 4
+MAX_CONSTANTS = 3
+ASSIGNED = re.compile(r"^[+ ]?([A-Z][A-Z0-9_]{2,})\s*(?::[^=]+)?=[^=]", re.M)
+CONSTANT = re.compile(r"\b([A-Z][A-Z0-9_]{2,})\b")
 MAX_CHARS = 9_000
 CALL = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]{2,})\s*\(")
 DEFINES = re.compile(r"\b(?:def|class|function|func)\s+([A-Za-z_][A-Za-z0-9_]*)")
@@ -73,6 +79,16 @@ def called_symbols(patch: str) -> list[str]:
     return seen[:MAX_SYMBOLS]
 
 
+def constant_names(*texts: str, exclude: set[str] = frozenset()) -> list[str]:
+    """UPPER_CASE names in the given code, in order of appearance."""
+    seen: list[str] = []
+    for text in texts:
+        for name in CONSTANT.findall(text):
+            if name not in exclude and name not in seen and not name.isdigit():
+                seen.append(name)
+    return seen[:MAX_CONSTANTS]
+
+
 def ci_section(ci: dict | None, path: str) -> str:
     if not ci or ci.get("state") != "failure":
         return ""
@@ -109,16 +125,26 @@ async def gather_context(pr: PullRequest, f: ChangedFile, ci: dict | None) -> tu
             except Exception as e:  # noqa: BLE001
                 notes.append(f"read_file {f.path}:{a}-{b} failed: {e}")
 
-    for name in called_symbols(f.patch or ""):
-        try:
-            defs = as_list(await call_tool("find_definitions", {**ref, "symbol": name, "max_results": 2}))
-        except Exception as e:  # noqa: BLE001
-            notes.append(f"find_definitions {name} failed: {e}")
-            continue
-        for d in defs:
-            if d["path"] == f.path and any(a <= d["line"] <= b for a, b in shown):
-                continue  # already visible above
-            parts.append(f"--- definition of {name} ({d['path']}:{d['line']}) ---\n{d['code']}")
+    async def add_definitions(names: list[str], max_results: int) -> list[str]:
+        codes = []
+        for name in names:
+            try:
+                defs = as_list(await call_tool("find_definitions", {**ref, "symbol": name, "max_results": max_results}))
+            except Exception as e:  # noqa: BLE001
+                notes.append(f"find_definitions {name} failed: {e}")
+                continue
+            for d in defs:
+                if d["path"] == f.path and any(a <= d["line"] <= b for a, b in shown):
+                    continue  # already visible above
+                parts.append(f"--- definition of {name} ({d['path']}:{d['line']}) ---\n{d['code']}")
+                codes.append(d["code"])
+        return codes
+
+    added = "\n".join(line[1:] for line in (f.patch or "").splitlines() if line.startswith("+"))
+    def_code = await add_definitions(called_symbols(f.patch or ""), 2)
+    defined_here = {m for line in (f.patch or "").splitlines() for m in DEFINES.findall(line)}
+    defined_here |= set(ASSIGNED.findall(f.patch or ""))  # constants the diff itself sets
+    await add_definitions(constant_names(added, *def_code, exclude=defined_here), 1)
 
     if ci_text := ci_section(ci, f.path):
         parts.append(f"--- CI results for this commit ---\n{ci_text}")
