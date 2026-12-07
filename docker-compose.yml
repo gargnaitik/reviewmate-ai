@@ -1,0 +1,20 @@
+# Local Postgres for LangGraph checkpoints:  docker compose up -d postgres
+# In production this is Neon; only DATABASE_URL changes. (Day 4 adds api + mcp services.)
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: reviewmate
+      POSTGRES_PASSWORD: reviewmate   # local-only dev credentials
+      POSTGRES_DB: reviewmate
+    ports:
+      - "5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reviewmate"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  pgdata:

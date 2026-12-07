@@ -8,24 +8,33 @@
                                           v                    v                 |
                                      guard_output <------------+-----------------+
                                           |
+                                   human_approval   interrupt(): the run pauses in Postgres
+                                          |          until a person approves/edits/rejects
+                                   (any approved?) --no--> END
+                                          |
+                                        poster      one GitHub review, approved comments only
+                                          |
                                          END
 
 fetch_pr reads the PR and its CI results; review_file pulls code context from
 the repo_context MCP server; verify_file tries to refute each finding.
-Coming next: human approval and the poster after guard_output (Day 3).
+With approval=False (CLI, evals) the graph ends at guard_output: no pause, no
+posting, and no checkpointer needed.
 """
 
 from langgraph.graph import END, START, StateGraph
 
+from app.graph.approval import human_approval, route_after_approval
 from app.graph.fetch import fetch_pr
 from app.graph.guards import guard_input, guard_output, route_after_input_guard
 from app.graph.planner import planner, route_to_reviewers
+from app.graph.poster import poster
 from app.graph.reviewer import review_file
 from app.graph.state import ReviewFileTask, ReviewState, VerifyFileTask
 from app.graph.verifier import collect_reviews, route_to_verifiers, verify_file
 
 
-def build_graph(checkpointer=None):
+def build_graph(checkpointer=None, approval: bool = False):
     g = StateGraph(ReviewState)
 
     g.add_node("fetch_pr", fetch_pr)
@@ -44,6 +53,13 @@ def build_graph(checkpointer=None):
     g.add_edge("review_file", "collect_reviews")
     g.add_conditional_edges("collect_reviews", route_to_verifiers, ["verify_file", "guard_output"])
     g.add_edge("verify_file", "guard_output")
-    g.add_edge("guard_output", END)
+    if approval:
+        g.add_node("human_approval", human_approval)
+        g.add_node("poster", poster)
+        g.add_edge("guard_output", "human_approval")
+        g.add_conditional_edges("human_approval", route_after_approval, {"poster": "poster", "end": END})
+        g.add_edge("poster", END)
+    else:
+        g.add_edge("guard_output", END)
 
     return g.compile(checkpointer=checkpointer)

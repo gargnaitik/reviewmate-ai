@@ -33,8 +33,21 @@ class Settings(BaseSettings):
     max_patch_chars: int = 12_000  # a file's patch above this is skipped, not truncated
     review_concurrency: int = 3  # parallel file reviews
 
-    # Postgres for LangGraph checkpoints (Day 3)
+    # Postgres for LangGraph checkpoints
     database_url: str = "postgresql://reviewmate:reviewmate@localhost:5434/reviewmate"
+
+    # Repos the API may review and post to, "owner/repo,owner/repo". Posting is
+    # refused for any repo not listed, so an empty list means nothing is posted.
+    allowed_repos: str = ""
+    cors_origins: str = "http://localhost:5173"
+    # Public API limits: every review spends free-tier LLM tokens
+    reviews_per_ip: int = 5
+    reviews_window_s: int = 600
+    reviews_per_day: int = 100
+
+    @property
+    def allowed_repo_set(self) -> set[str]:
+        return {r.strip().lower() for r in self.allowed_repos.split(",") if r.strip()}
 
 
 @lru_cache

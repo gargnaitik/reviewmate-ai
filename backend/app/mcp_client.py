@@ -4,8 +4,8 @@ Day 1 connects the official GitHub MCP server (hosted by GitHub, streamable HTTP
 Two headers limit what the agent can even see:
 * X-MCP-Toolsets: only the pull_requests and repos tool groups are exposed;
 * X-MCP-Readonly: write tools (comment, merge, push) are not offered at all.
-Posting approved comments (Day 3) gets its own write-enabled client, used only
-by the poster node, so no reviewer can ever call a write tool.
+Posting approved comments gets its own write-enabled client (call_write_tool),
+used only by the poster node, so no reviewer can ever call a write tool.
 """
 
 import asyncio
@@ -22,7 +22,11 @@ from app.config import get_settings
 log = logging.getLogger("reviewmate.mcp")
 
 _tools: dict[str, BaseTool] | None = None
+_write_tools: dict[str, BaseTool] | None = None
 _lock = asyncio.Lock()
+
+# The only write tools the backend ever loads, and only the poster calls them.
+WRITE_TOOLS = {"pull_request_review_write", "add_comment_to_pending_review"}
 
 
 def github_token() -> str:
@@ -95,6 +99,27 @@ async def call_tool(name: str, args: dict[str, Any]) -> Any:
     return parse_result(await tools[name].ainvoke(args))
 
 
+async def call_write_tool(name: str, args: dict[str, Any]) -> Any:
+    """GitHub write access, for the poster node only. A separate client without
+    the read-only header, limited to the pull_requests toolset, and filtered
+    down to WRITE_TOOLS so even this client can't merge, push or close."""
+    global _write_tools
+    if name not in WRITE_TOOLS:
+        raise PermissionError(f"write tool {name!r} is not allowed")
+    async with _lock:
+        if _write_tools is None:
+            client = MultiServerMCPClient({"github_write": {
+                "url": get_settings().github_mcp_url,
+                "transport": "streamable_http",
+                "headers": {"Authorization": f"Bearer {github_token()}", "X-MCP-Toolsets": "pull_requests"},
+            }}, handle_tool_errors=False)
+            _write_tools = {t.name: t for t in await client.get_tools() if t.name in WRITE_TOOLS}
+    if name not in _write_tools:
+        raise RuntimeError(f"GitHub MCP server did not offer {name!r}")
+    return parse_result(await _write_tools[name].ainvoke(args))
+
+
 def reset() -> None:
-    global _tools
+    global _tools, _write_tools
     _tools = None
+    _write_tools = None

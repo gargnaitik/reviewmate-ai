@@ -113,6 +113,34 @@ class VerifyFileTask(BaseModel):
     findings: list[Finding]
 
 
+class Decision(BaseModel):
+    """A human's call on one suggested comment, sent back to resume the graph."""
+
+    finding_id: str
+    action: Literal["approve", "edit", "reject"]
+    body: str | None = Field(default=None, max_length=4_000, description="Replacement comment text, for edit")
+
+
+class ResumeDecision(BaseModel):
+    """The value a paused review is resumed with. Comments not listed count as rejected."""
+
+    decisions: list[Decision] = Field(max_length=100)
+
+
+class PostedComment(BaseModel):
+    finding_id: str
+    path: str
+    line: int
+    body: str
+    inline: bool  # False: the line isn't in the diff, so it went into the review body
+
+
+class PostResult(BaseModel):
+    url: str
+    comments: list[PostedComment]
+    already_posted: bool = False  # found our marker on the PR: an earlier attempt got through
+
+
 def merge_dicts(left: dict[str, str], right: dict[str, str]) -> dict[str, str]:
     return {**left, **right}
 
@@ -136,6 +164,12 @@ class ReviewState(BaseModel):
     block_reason: str | None = None
     guard_log: Annotated[list[str], operator.add] = Field(default_factory=list)
 
+    # Day 3: human approval, then posting
+    decisions: list[Decision] = Field(default_factory=list)
+    approval_status: Literal["none", "approved", "rejected", "nothing_to_post"] = "none"
+    posted: PostResult | None = None
+    post_error: str | None = None
+
     def verdict_for(self, finding_id: str) -> Verdict | None:
         return next((v for v in self.verdicts if v.finding_id == finding_id), None)
 
@@ -146,5 +180,6 @@ class ReviewState(BaseModel):
         return [f for f in self.findings if f.id not in refuted]
 
 
-# Classes the Postgres checkpointer may rebuild from stored data (Day 3).
-STATE_CLASSES = [PullRequest, ChangedFile, SkippedFile, ReviewerFinding, Finding, Verdict, ReviewState]
+# Classes the Postgres checkpointer may rebuild from stored data.
+STATE_CLASSES = [PullRequest, ChangedFile, SkippedFile, ReviewerFinding, Finding, Verdict, Decision,
+                 PostedComment, PostResult, ReviewState]
