@@ -27,6 +27,9 @@ Your job is to REFUTE every comment you cannot prove.
 
 For each numbered finding, first try to write a failure_scenario: a concrete input or sequence
 of calls, using only the code shown, that makes this code misbehave, and what goes wrong.
+A security exposure counts as misbehaving: an attacker input or action that reads, changes or
+runs something it shouldn't, or a live credential committed in source that anyone who can read
+the repo can use. Write who exploits it and what they get.
 Then decide:
 - confirmed: you wrote a failure_scenario and every step of it is backed by code in the diff or context.
 - uncertain: ONLY when the deciding code is not shown at all. Name it in missing_context
@@ -37,6 +40,8 @@ Then decide:
     @lru_cache ...), wrappers, transactions, locks and guards before claiming a function misbehaves;
   * a race condition with no shown concurrent caller, or where both steps run in one transaction or lock;
   * the input can't occur given the types, validation or callers shown;
+  * an exception that simply propagates to the caller, unless code shown expects this function
+    never to raise;
   * a test file whose assertions match what the code under test does;
   * style, naming, docs, missing tests, "could be clearer", hardening or a "nice to have";
   * the change does exactly what the PR title or description says it intends, unless you can point
