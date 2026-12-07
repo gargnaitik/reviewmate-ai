@@ -41,7 +41,7 @@ Tables are created on first start (`AsyncPostgresSaver.setup()`).
 2. Environment variable: `VITE_API_URL=https://<service>.onrender.com` (no trailing slash).
 3. Deploy, then set Render's `CORS_ORIGINS` to the Vercel URL (comma-separate several).
 
-## 5. Smoke test (the Day 4 gate)
+## 5. Smoke test
 
 1. Open the Vercel URL and use the demo PR link.
 2. The review should pause for approval within ~1 minute (longer on a cold start).
