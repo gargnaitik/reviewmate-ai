@@ -24,13 +24,14 @@ async def fetch_pr(state: ReviewState) -> dict:
         return {"blocked": True, "block_reason": str(e)}
 
     ref = {"owner": owner, "repo": repo, "pullNumber": number}
-    meta = await call_tool("pull_request_read", {"method": "get", **ref})
+    meta = await call_tool("pull_request_read", {"method": "get", **ref}, agent="fetch")
     if not isinstance(meta, dict) or "number" not in meta:
         return {"blocked": True, "block_reason": f"Couldn't load that pull request: {str(meta)[:200]}"}
 
     raw_files: list[dict] = []
     for page in range(1, MAX_PAGES + 1):
-        batch = await call_tool("pull_request_read", {"method": "get_files", **ref, "page": page, "perPage": PAGE_SIZE})
+        batch = await call_tool("pull_request_read", {"method": "get_files", **ref, "page": page, "perPage": PAGE_SIZE},
+                                agent="fetch")
         if not isinstance(batch, list):
             break
         raw_files.extend(batch)
@@ -63,7 +64,8 @@ async def fetch_pr(state: ReviewState) -> dict:
     update: dict = {"pr": pr, "files": files}
     if pr.head_sha:
         try:
-            update["ci"] = await call_tool("get_ci_results", {"owner": owner, "repo": repo, "sha": pr.head_sha})
+            update["ci"] = await call_tool("get_ci_results", {"owner": owner, "repo": repo, "sha": pr.head_sha},
+                                            agent="fetch")
         except Exception as e:  # noqa: BLE001
             update["errors"] = [f"CI results unavailable ({type(e).__name__})"]
     return update

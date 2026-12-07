@@ -85,7 +85,7 @@ class Runner:
 
 def config_for(rid: str) -> dict:
     # run_name/metadata show up in LangSmith, so a trace can be found by review id
-    return {"configurable": {"thread_id": rid}, "recursion_limit": 60,
+    return {"configurable": {"thread_id": rid, "enforce_allowlist": True}, "recursion_limit": 60,
             "run_name": "review", "metadata": {"thread_id": rid}, "tags": ["api"]}
 
 
@@ -125,6 +125,9 @@ def summarize(state: ReviewState) -> dict[str, Any]:
         "decisions": [d.model_dump() for d in state.decisions],
         "posted": state.posted.model_dump() if state.posted else None,
         "errors": state.errors,
+        "guard_log": state.guard_log,
+        "injection_flags": [f.model_dump() for f in state.injection_flags],
+        "verify_skipped": state.verify_skipped,
     }
 
 

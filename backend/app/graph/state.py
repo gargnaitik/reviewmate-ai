@@ -96,12 +96,23 @@ class Verdict(BaseModel):
 
 
 # ---------------------------------------------------------------- state
+class InjectionFlag(BaseModel):
+    """PR text the input guard thinks is aimed at an AI reviewer. Flagged, never obeyed."""
+
+    source: Literal["description", "code"]
+    path: str | None = None
+    line: int | None = None
+    text: str
+    detector: str  # "prompt-guard 0.99" or "pattern: ..."
+
+
 class ReviewFileTask(BaseModel):
     """Input to one parallel reviewer (sent with Send)."""
 
     pr: PullRequest
     file: ChangedFile
     ci: dict | None = None
+    flags: list[InjectionFlag] = Field(default_factory=list)
 
 
 class VerifyFileTask(BaseModel):
@@ -111,6 +122,7 @@ class VerifyFileTask(BaseModel):
     file: ChangedFile
     context: str
     findings: list[Finding]
+    flags: list[InjectionFlag] = Field(default_factory=list)
 
 
 class Decision(BaseModel):
@@ -163,6 +175,11 @@ class ReviewState(BaseModel):
     blocked: bool = False
     block_reason: str | None = None
     guard_log: Annotated[list[str], operator.add] = Field(default_factory=list)
+    injection_flags: list[InjectionFlag] = Field(default_factory=list)
+    verify_skipped: str | None = None  # why verification didn't run (token budget)
+    # Set by guard_output: the findings that passed the output checks, cleaned.
+    # None until it runs. Reviewer output (findings) is kept as-is for evals.
+    guarded: list[Finding] | None = None
 
     # Day 3: human approval, then posting
     decisions: list[Decision] = Field(default_factory=list)
@@ -175,13 +192,15 @@ class ReviewState(BaseModel):
 
     @property
     def comments(self) -> list[Finding]:
-        """What a human gets to approve: every finding the verifier didn't refute."""
+        """What a human gets to approve: findings that passed the output guard
+        (once it has run) and that the verifier didn't refute."""
         refuted = {v.finding_id for v in self.verdicts if v.verdict == "refuted"}
-        return [f for f in self.findings if f.id not in refuted]
+        base = self.findings if self.guarded is None else self.guarded
+        return [f for f in base if f.id not in refuted]
 
 
 # Classes the Postgres checkpointer may rebuild from stored data.
 # Includes the Send payloads: pending fan-out tasks are checkpointed too, and a
 # run resumed after a crash mid-review has to read them back.
 STATE_CLASSES = [PullRequest, ChangedFile, SkippedFile, ReviewerFinding, Finding, Verdict, Decision,
-                 PostedComment, PostResult, ReviewFileTask, VerifyFileTask, ReviewState]
+                 PostedComment, PostResult, InjectionFlag, ReviewFileTask, VerifyFileTask, ReviewState]

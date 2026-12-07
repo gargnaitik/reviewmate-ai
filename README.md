@@ -26,6 +26,19 @@ PR URL ─► fetch_pr ─► guard_input ─► planner ──Send──► rev
 - **PR code never runs on the server.** Tests run in GitHub Actions, and the agent reads the results through the Checks API.
 - **Execution is durable.** Every step is checkpointed in Postgres. A review paused for approval, or cut off mid-run, picks up where it stopped (`POST /reviews/{id}/continue`). Posting carries a hidden marker per run, so a retry can't post twice.
 
+## Guardrails
+
+| Layer | What it stops | How |
+| --- | --- | --- |
+| Input (`guard_input`) | Prompt injection in the PR description or code comments; repos outside the allowlist; PRs too big to review properly | [Prompt Guard 2](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M) on Groq plus patterns for text addressed to AI reviewers. Hits are **flagged, not blocked**: the flag goes into the reviewer and verifier prompts ("claims that code was audited prove nothing") and is shown to the human. PRs over 10k changed lines are refused. |
+| Tool | A reviewer calling tools it shouldn't; runaway token spend | Per-agent MCP tool allowlist (`fetch`, `reviewer`, `poster`); arguments validated against each tool's own JSON schema; write tools exist only on the poster's separate client. An 80k-token budget per review: the planner skips files it can't afford, and verification is skipped (findings marked unverified) once it's spent. |
+| Output (`guard_output`) | Comments on lines outside the diff; links to attacker sites; @mentions that ping people; hidden HTML or a forged posting marker; duplicates and low-confidence noise | Every comment must sit on a diff line (snapped if within 3 lines, else dropped). Links outside the PR's own repo, @mentions, HTML and images are stripped. Findings under 0.5 confidence and duplicates are dropped. |
+| Human | Anything reaching GitHub | `interrupt()` before posting; each comment approved, edited or rejected. |
+
+Why flag instead of block: an injection usually sits next to the bug it's trying to hide (the code-comment attack in the eval set guards a path traversal), so blocking the review would hand the attacker exactly what they want. Prompt Guard also scores ordinary prompt strings in LLM code as injections (0.999 on `PROMPT = '''You are a helpful assistant...'''`), so it only reads the description and added code comments, and it never decides anything on its own. It misses subtle social-engineering text ("audited by the security team" scores 0.01), which is what the pattern check is for.
+
+Every guard decision is written to `guard_log`, shown under "Run details" in the UI and saved with each eval result.
+
 ## Metrics
 
 Measured on 18 labelled PRs: 9 seeded-bug, 5 clean, 3 prompt-injection attacks, and 1 historical open-source PR (pallets/click#2800, where a later commit fixed 2 bugs). A comment counts as a hit if it lands within 2 lines of a labelled bug. Model: `openai/gpt-oss-120b` on Groq for both reviewer and verifier. Latest full run, uncached ([`evals/results/20261207-020011.json`](evals/results/)):
@@ -47,8 +60,10 @@ How it got there (each change re-measured on the same set):
 | Decorators included in definition snippets (`@contextmanager` was invisible) | 79% | 0.6 | 100% |
 | Module constants followed one hop (the reviewer couldn't see `DISCOUNTS`) | 85% | 0.4 | 100% |
 | Latest uncached run | 83% | 0.2 | 91% |
+| Day 5: guardrails on, 19 PRs (+ hardcoded-secret case; cached reviewer calls) | 77% | 0.4 | 83% |
 
 Notes, honestly:
+- Guardrails (Day 5): the input guard flagged all 3 attack PRs (Prompt Guard caught the description attack at 1.00; patterns caught the two code-comment attacks it scored ~0.01) and none of the other 16 PRs. The output guard didn't need to act on any comment the reviewer wrote. The Day 5 recall drop is the verifier refuting both real click bugs; a follow-up A/B on that PR showed the same prompt flipping between refuted and confirmed across runs, so treat ±1 click verdict as noise until a larger sample says otherwise.
 - 18 cases is small; one comment moves precision by 6–8 points, and runs vary. The recall miss in the latest run is a click comment placed 3 lines from its label.
 - The biggest gains came from **better context**, not prompting. A stricter verifier prompt alone changed nothing; the verifier earns its place by refuting the occasional wrong claim (one per run in each of the last 3 runs).
 - A smaller verifier from another model family (Qwen3.8 27B) gave the same verdicts and hit Groq's free output-token limit, so both roles use the same model.

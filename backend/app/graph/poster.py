@@ -34,7 +34,7 @@ def marker(thread_id: str) -> str:
 
 
 def approved_comments(state: ReviewState) -> list[PostedComment]:
-    by_id = {f.id: f for f in state.findings}
+    by_id = {f.id: f for f in state.comments}  # cleaned by guard_output
     commentable = {f.path: set(annotate(f.patch or "")[1]) for f in state.files}
     out = []
     for d in state.decisions:
@@ -60,7 +60,7 @@ def review_body(comments: list[PostedComment], mark: str) -> str:
 
 async def find_marked_review(pr, mark: str) -> dict | None:
     reviews = await call_tool("pull_request_read", {"method": "get_reviews", "owner": pr.owner,
-                                                    "repo": pr.repo, "pullNumber": pr.number})
+                                                    "repo": pr.repo, "pullNumber": pr.number}, agent="poster")
     if isinstance(reviews, dict):
         reviews = [reviews]
     return next((r for r in reviews or [] if isinstance(r, dict) and mark in (r.get("body") or "")), None)

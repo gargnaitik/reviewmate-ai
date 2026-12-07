@@ -58,6 +58,17 @@ export interface ReviewSummary {
   decisions: { finding_id: string; action: Action; body: string | null }[]
   posted: { url: string; comments: PostedComment[]; already_posted: boolean } | null
   errors: string[]
+  guard_log: string[]
+  injection_flags: InjectionFlag[]
+  verify_skipped: string | null
+}
+
+export interface InjectionFlag {
+  source: 'description' | 'code'
+  path: string | null
+  line: number | null
+  text: string
+  detector: string
 }
 
 export interface ReviewView {

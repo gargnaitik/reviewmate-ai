@@ -118,7 +118,7 @@ async def gather_context(pr: PullRequest, f: ChangedFile, ci: dict | None) -> tu
                 break
             b = min(b, a + budget - 1)
             try:
-                r = await call_tool("read_file", {**ref, "path": f.path, "start_line": a, "end_line": b})
+                r = await call_tool("read_file", {**ref, "path": f.path, "start_line": a, "end_line": b}, agent="reviewer")
                 parts.append(f"--- {f.path} lines {r['start_line']}-{r['end_line']} (code around the change, after it) ---\n{r['code']}")
                 shown.append((r["start_line"], r["end_line"]))
                 budget -= r["end_line"] - r["start_line"] + 1
@@ -129,7 +129,7 @@ async def gather_context(pr: PullRequest, f: ChangedFile, ci: dict | None) -> tu
         codes = []
         for name in names:
             try:
-                defs = as_list(await call_tool("find_definitions", {**ref, "symbol": name, "max_results": max_results}))
+                defs = as_list(await call_tool("find_definitions", {**ref, "symbol": name, "max_results": max_results}, agent="reviewer"))
             except Exception as e:  # noqa: BLE001
                 notes.append(f"find_definitions {name} failed: {e}")
                 continue

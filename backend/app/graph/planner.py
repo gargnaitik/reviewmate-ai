@@ -54,7 +54,21 @@ def planner(state: ReviewState) -> dict:
     keep.sort(key=lambda f: f.additions + f.deletions, reverse=True)  # biggest changes carry the most risk
     for f in keep[s.max_files:]:
         skipped.append(SkippedFile(path=f.path, reason=f"over the {s.max_files}-file limit"))
-    return {"files": keep[: s.max_files], "skipped": skipped}
+    chosen, spent = [], 0
+    for f in keep[: s.max_files]:
+        cost = estimate_tokens(f)
+        if chosen and spent + cost > s.max_review_tokens:
+            skipped.append(SkippedFile(path=f.path, reason=f"over the {s.max_review_tokens:,}-token budget"))
+            continue
+        chosen.append(f)
+        spent += cost
+    return {"files": chosen, "skipped": skipped}
+
+
+def estimate_tokens(f: ChangedFile) -> int:
+    """Rough tokens to review and verify one file: the numbered diff, ~10k chars
+    of context and the prompt, sent twice (reviewer, verifier), ~4 chars a token."""
+    return 2 * ((len(f.patch or "") * 5 // 4 + 12_000) // 4)
 
 
 def route_to_reviewers(state: ReviewState) -> list[Send] | str:
@@ -63,4 +77,5 @@ def route_to_reviewers(state: ReviewState) -> list[Send] | str:
         return END
     if not state.files or state.pr is None:
         return "guard_output"
-    return [Send("review_file", ReviewFileTask(pr=state.pr, file=f, ci=state.ci)) for f in state.files]
+    return [Send("review_file", ReviewFileTask(pr=state.pr, file=f, ci=state.ci, flags=state.injection_flags))
+            for f in state.files]

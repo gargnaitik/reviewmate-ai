@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type Action, type Decision, type ReviewSummary, type ReviewView } from '../api'
+import { api, type Action, type Decision, type InjectionFlag, type ReviewSummary, type ReviewView } from '../api'
 import CommentCard, { RichText } from '../components/CommentCard'
 
 const POLL_MS = 2000
@@ -154,6 +154,11 @@ function Approval({ view, onSubmitted }: { view: ReviewView; onSubmitted: (v: Re
         </div>
       </div>
 
+      {view.review && view.review.injection_flags.length > 0 && <InjectionWarning flags={view.review.injection_flags} />}
+      {view.review?.verify_skipped && (
+        <Notice tone="error" title="Not verified" text={`The verifier didn't run: ${view.review.verify_skipped}.`} />
+      )}
+
       {comments.map((c) => (
         <CommentCard
           key={c.id}
@@ -264,6 +269,27 @@ function Outcome({ view, onChange }: { view: ReviewView; onChange: (v: ReviewVie
   }
 }
 
+function InjectionWarning({ flags }: { flags: InjectionFlag[] }) {
+  return (
+    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+      <p className="font-medium">Possible prompt injection in this PR</p>
+      <p className="opacity-90">
+        This text looks like it was written to steer an AI reviewer. The review ignored it, but check for anything it might
+        have talked the reviewer out of.
+      </p>
+      <ul className="mt-2 space-y-1">
+        {flags.map((f, i) => (
+          <li key={i}>
+            <span className="font-medium">{f.source === 'description' ? 'PR description' : `${f.path}:${f.line}`}</span>{' '}
+            <span className="text-amber-800">({f.detector})</span>
+            <code className="mt-0.5 block truncate rounded bg-amber-100 px-2 py-1 font-mono text-xs">{f.text}</code>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function Stats({ review: r }: { review: ReviewSummary }) {
   return (
     <details className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
@@ -284,6 +310,16 @@ function Stats({ review: r }: { review: ReviewSummary }) {
         </ul>
       )}
       {r.errors.length > 0 && <p className="mt-3 text-amber-700">Non-fatal errors: {r.errors.join('; ')}</p>}
+      {r.guard_log.length > 0 && (
+        <>
+          <p className="mt-3 font-medium">Guardrails</p>
+          <ul className="font-mono text-xs text-slate-500">
+            {r.guard_log.map((g, i) => (
+              <li key={i}>{g}</li>
+            ))}
+          </ul>
+        </>
+      )}
     </details>
   )
 }

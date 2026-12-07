@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     max_files: int = 12  # files reviewed per PR, largest changes first
     max_patch_chars: int = 12_000  # a file's patch above this is skipped, not truncated
     review_concurrency: int = 3  # parallel file reviews
+    # Token budget for one review (reviewer + verifier, input + output). The planner
+    # skips files it can't afford; verification is skipped once the budget is spent.
+    max_review_tokens: int = 80_000
+
+    # Guardrails (app/graph/guards.py)
+    max_pr_changed_lines: int = 10_000  # bigger PRs are refused outright, not half-reviewed
+    prompt_guard_model: str = "meta-llama/llama-prompt-guard-2-86m"
+    prompt_guard_threshold: float = 0.5
+    min_confidence: float = 0.5  # reviewer findings below this never reach a human
 
     # Postgres for LangGraph checkpoints
     database_url: str = "postgresql://reviewmate:reviewmate@localhost:5434/reviewmate"

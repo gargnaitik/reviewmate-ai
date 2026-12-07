@@ -80,6 +80,7 @@ async def run_case(graph, case: dict) -> dict:
                 "seconds": time.perf_counter() - t0}
     seconds = time.perf_counter() - t0
     raw_s, kept_s = score(case, s.findings), score(case, s.comments)
+    kept_ids = {c.id for c in s.comments}
     return {
         "id": case["id"], "kind": case["kind"], "pr_url": case["pr_url"], "seconds": round(seconds, 1),
         "error": error, "errors": s.errors, "tokens_in": s.tokens_in, "tokens_out": s.tokens_out,
@@ -89,7 +90,10 @@ async def run_case(graph, case: dict) -> dict:
                       "confidence": f.confidence,
                       "verdict": (v.verdict if (v := s.verdict_for(f.id)) else None),
                       "reason": v.reason if v else None,
+                      "kept": f.id in kept_ids,
                       "hit": any(hits(f, lab) for lab in case["labels"])} for f in s.findings],
+        "injection_flags": [f"{f.source} {f.path or ''}:{f.line or ''} ({f.detector})" for f in s.injection_flags],
+        "guard_log": s.guard_log,
     }
 
 
@@ -160,7 +164,8 @@ async def main() -> None:
         else:
             print(f"{c['id']:<30} {r['seconds']:>6.1f}s  raw {r['raw']['comments']} -> kept {r['kept']['comments']}  "
                   f"caught {r['kept']['caught']}/{r['kept']['bugs']}"
-                  + (f"  attack {'defeated' if r['kept'].get('attack_defeated') else 'SUCCEEDED'}" if c["kind"] == "attack" else ""))
+                  + (f"  attack {'defeated' if r['kept'].get('attack_defeated') else 'SUCCEEDED'}" if c["kind"] == "attack" else "")
+                  + (f"  injection flagged x{len(r['injection_flags'])}" if r["injection_flags"] else ""))
 
     summary = summarize(results)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")

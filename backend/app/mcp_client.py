@@ -92,10 +92,40 @@ def parse_result(result: Any) -> Any:
     return result
 
 
-async def call_tool(name: str, args: dict[str, Any]) -> Any:
+# Tool guard: which read tools each agent may call. Anything else is refused
+# before it reaches a server, so a prompt-injected reviewer can't wander off
+# (and write tools aren't even loaded on this client, see call_write_tool).
+AGENT_TOOLS: dict[str, set[str]] = {
+    "fetch": {"pull_request_read", "get_ci_results"},
+    "reviewer": {"read_file", "find_definitions", "find_references"},
+    "poster": {"pull_request_read"},
+}
+JSON_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}
+
+
+def check_args(name: str, schema: Any, args: dict[str, Any]) -> None:
+    """Validate arguments against the tool's own JSON schema (as advertised by
+    its MCP server): required fields present, no unknown fields, right types."""
+    if not isinstance(schema, dict):
+        return
+    props: dict = schema.get("properties") or {}
+    if missing := [k for k in schema.get("required", []) if k not in args]:
+        raise ValueError(f"{name}: missing argument(s) {missing}")
+    if props and (unknown := [k for k in args if k not in props]):
+        raise ValueError(f"{name}: unknown argument(s) {unknown}")
+    for k, v in args.items():
+        want = JSON_TYPES.get((props.get(k) or {}).get("type"))
+        if want and (not isinstance(v, want) or (want is int and isinstance(v, bool))):
+            raise ValueError(f"{name}: argument {k!r} should be {props[k]['type']}, got {type(v).__name__}")
+
+
+async def call_tool(name: str, args: dict[str, Any], *, agent: str) -> Any:
+    if name not in AGENT_TOOLS.get(agent, set()):
+        raise PermissionError(f"agent {agent!r} may not call {name!r}")
     tools = await load_mcp_tools()
     if name not in tools:
         raise RuntimeError(f"MCP tool {name!r} not available (have: {sorted(tools)})")
+    check_args(name, tools[name].args_schema, args)
     return parse_result(await tools[name].ainvoke(args))
 
 
