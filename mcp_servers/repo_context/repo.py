@@ -125,6 +125,16 @@ def definition_patterns(symbol: str) -> list[tuple[str, re.Pattern]]:
     ]
 
 
+def decorator_start(lines: list[str], i: int, limit: int = 10) -> int:
+    """First line of the decorators / annotations stacked directly above line i.
+    They change what a definition does (@contextmanager, @property, @cache), so
+    a snippet without them misleads the model."""
+    start = i
+    while start > 0 and i - start < limit and lines[start - 1].lstrip().startswith("@"):
+        start -= 1
+    return start
+
+
 def snippet_end(lines: list[str], i: int, max_lines: int) -> int:
     """Where a definition starting at line i ends: for indented languages, the
     first non-blank line indented no deeper than the definition; else max_lines."""
@@ -148,9 +158,10 @@ def find_definitions(root: Path, symbol: str, max_results: int = 5, max_lines: i
         for i, line in enumerate(lines):
             for kind, pat in patterns:
                 if pat.search(line):
+                    start = decorator_start(lines, i)
                     end = snippet_end(lines, i, max_lines)
                     out.append({"path": str(p.relative_to(root)), "line": i + 1, "kind": kind,
-                                "code": number(lines[i:end], i + 1)})
+                                "code": number(lines[start:end], start + 1)})
                     break
             if len(out) >= max_results:
                 return out

@@ -74,6 +74,10 @@ class VerifierVerdict(BaseModel):
     """The verifier's ruling on one finding. This is the schema the model must fill."""
 
     finding_number: int = Field(description="The number of the finding as listed, starting at 1")
+    failure_scenario: str = Field(description="The concrete input or sequence of calls that makes the code shown "
+                                              "misbehave, and what goes wrong. Empty string if you cannot construct one")
+    missing_context: str = Field(description="If the code shown can't decide it: the exact function or file you would "
+                                             "need to see. Otherwise empty string")
     verdict: VerdictKind = Field(description="confirmed: you traced a concrete failure; refuted: the claim is wrong, "
                                              "handled elsewhere, style or speculation; uncertain: can't tell from the code shown")
     reason: str = Field(description="One or two sentences citing the code that decides it")

@@ -129,3 +129,12 @@ def test_overall_state():
     assert overall([{"status": "completed", "conclusion": "success"},
                     {"status": "completed", "conclusion": "failure"}]) == "failure"
     assert overall([{"status": "completed", "conclusion": "skipped"}]) == "success"
+
+
+def test_snippet_includes_decorators(tmp_path):
+    (tmp_path / "db.py").write_text(
+        "import contextlib\n\n\n@contextlib.contextmanager\n@other\ndef transaction():\n    yield 1\n")
+    d = rc.find_definitions(tmp_path, "transaction")[0]
+    assert d["line"] == 6
+    assert d["code"].splitlines()[0] == "    4  @contextlib.contextmanager"
+    assert "yield 1" in d["code"]

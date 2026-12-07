@@ -79,8 +79,10 @@ def fakes(monkeypatch):
     async def fake_verify(prompt):
         assert "1. line 11" in prompt and "2. line 12" in prompt and "CONTEXT" in prompt
         return VerifierReport(verdicts=[
-            VerifierVerdict(finding_number=1, verdict="confirmed", reason="x is read after."),
-            VerifierVerdict(finding_number=2, verdict="refuted", reason="Style only."),
+            VerifierVerdict(finding_number=1, failure_scenario="x is None on line 3", missing_context="",
+                            verdict="confirmed", reason="x is read after."),
+            VerifierVerdict(finding_number=2, failure_scenario="", missing_context="",
+                            verdict="refuted", reason="Style only."),
         ]), {"input": 50, "output": 10}
 
     async def fake_ask(role, schema, prompt):
@@ -141,3 +143,18 @@ async def test_failed_file_review_is_recorded_not_fatal(fakes, monkeypatch):
     out = ReviewState.model_validate(await build_graph().ainvoke({"pr_url": "https://github.com/acme/web/pull/7"}))
     assert sorted(out.reviewed) == ["src/app.py", "src/util.py"]
     assert out.errors == ["src/util.py: review failed (TimeoutError)"]
+
+
+def test_enforce_holds_verifier_to_its_evidence():
+    from app.graph.verifier import enforce
+
+    def v(verdict, scenario="", missing=""):
+        return VerifierVerdict(finding_number=1, failure_scenario=scenario, missing_context=missing,
+                               verdict=verdict, reason="r")
+
+    assert enforce(v("confirmed", scenario="null name")) == "confirmed"
+    assert enforce(v("confirmed")) == "refuted"
+    assert enforce(v("confirmed", missing="db.transaction")) == "uncertain"
+    assert enforce(v("uncertain")) == "refuted"
+    assert enforce(v("uncertain", missing="auth.check")) == "uncertain"
+    assert enforce(v("refuted", scenario="x")) == "refuted"

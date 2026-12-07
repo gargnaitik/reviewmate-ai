@@ -84,7 +84,9 @@ async def run_case(graph, case: dict) -> dict:
         "cost_usd": (s.tokens_in * PRICE_IN + s.tokens_out * PRICE_OUT) / 1e6,
         "raw": raw_s, "kept": kept_s,
         "findings": [{"path": f.path, "line": f.line, "severity": f.severity, "title": f.title,
+                      "confidence": f.confidence,
                       "verdict": (v.verdict if (v := s.verdict_for(f.id)) else None),
+                      "reason": v.reason if v else None,
                       "hit": any(hits(f, lab) for lab in case["labels"])} for f in s.findings],
     }
 
