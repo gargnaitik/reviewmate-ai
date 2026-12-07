@@ -70,7 +70,9 @@ async def run_case(graph, case: dict) -> dict:
     t0 = time.perf_counter()
     try:
         raw = await graph.ainvoke({"pr_url": case["pr_url"]},
-                                  {"max_concurrency": get_settings().review_concurrency, "recursion_limit": 50})
+                                  {"max_concurrency": get_settings().review_concurrency, "recursion_limit": 50,
+                                   "run_name": f"eval:{case['id']}", "tags": ["eval", case["kind"]],
+                                   "metadata": {"case": case["id"]}})
         s = ReviewState.model_validate(raw)
         error = s.block_reason if s.blocked else None
     except Exception as e:  # noqa: BLE001

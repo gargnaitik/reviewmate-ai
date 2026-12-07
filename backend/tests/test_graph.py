@@ -280,3 +280,16 @@ def test_validate_decisions_rejects_unknown_ids_and_empty_edits():
         validate_decisions(st, {"decisions": [{"finding_id": "zzz", "action": "approve"}]})
     with pytest.raises(ValueError, match="needs a body"):
         validate_decisions(st, {"decisions": [{"finding_id": "a", "action": "edit", "body": "  "}]})
+
+
+def test_checkpoint_serde_allows_every_class_the_graph_stores():
+    """Send payloads are checkpointed; if the restricted serde blocks one, a run
+    resumed after a crash mid-review silently loses its pending tasks."""
+    from app.checkpointer import make_serde
+    from app.graph.state import ReviewFileTask, VerifyFileTask
+
+    serde = make_serde()
+    pr = PullRequest(owner="o", repo="r", number=1, title="t")
+    for obj in (ReviewFileTask(pr=pr, file=ChangedFile(path="a.py", status="modified")),
+                VerifyFileTask(pr=pr, file=ChangedFile(path="a.py", status="modified"), context="", findings=[])):
+        assert serde.loads_typed(serde.dumps_typed(obj)) == obj

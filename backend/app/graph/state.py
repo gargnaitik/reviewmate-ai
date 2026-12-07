@@ -181,5 +181,7 @@ class ReviewState(BaseModel):
 
 
 # Classes the Postgres checkpointer may rebuild from stored data.
+# Includes the Send payloads: pending fan-out tasks are checkpointed too, and a
+# run resumed after a crash mid-review has to read them back.
 STATE_CLASSES = [PullRequest, ChangedFile, SkippedFile, ReviewerFinding, Finding, Verdict, Decision,
-                 PostedComment, PostResult, ReviewState]
+                 PostedComment, PostResult, ReviewFileTask, VerifyFileTask, ReviewState]

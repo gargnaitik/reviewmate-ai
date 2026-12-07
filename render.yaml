@@ -1,0 +1,31 @@
+# Render Blueprint: Dashboard -> New -> Blueprint -> pick this repo.
+# One free web service: the API and both self-written MCP servers share a
+# container (see Dockerfile), so there is one cold start and no service-to-service
+# auth to configure. Postgres is Neon, not Render. Region matches the Neon project.
+services:
+  - type: web
+    name: reviewmate-ai-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass   # deploy only after CI passes
+    envVars:
+      - key: DATABASE_URL
+        sync: false                 # Neon direct (non-pooled) connection string
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false                 # fine-grained, demo repo only: Pull requests read/write, Contents + Checks + Actions read
+      - key: ALLOWED_REPOS
+        value: gargnaitik/reviewmate-shop-demo
+      - key: CORS_ORIGINS
+        sync: false                 # the Vercel URL, e.g. https://reviewmate-ai.vercel.app
+      - key: LANGSMITH_API_KEY
+        sync: false
+      - key: LANGSMITH_TRACING
+        value: "true"
+      - key: LANGSMITH_PROJECT
+        value: reviewmate-ai

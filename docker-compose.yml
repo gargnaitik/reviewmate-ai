@@ -1,5 +1,7 @@
-# Local Postgres for LangGraph checkpoints:  docker compose up -d postgres
-# In production this is Neon; only DATABASE_URL changes. (Day 4 adds api + mcp services.)
+# Full local stack:  docker compose up --build   ->  API at http://localhost:8000
+# Then run the frontend with `cd frontend && npm run dev` (http://localhost:5173).
+# Secrets come from backend/.env (GROQ_API_KEY, GITHUB_TOKEN, LANGSMITH_*).
+# Postgres here is local; in production it's Neon (only DATABASE_URL changes).
 services:
   postgres:
     image: postgres:17-alpine
@@ -15,6 +17,23 @@ services:
       test: ["CMD-SHELL", "pg_isready -U reviewmate"]
       interval: 2s
       retries: 30
+
+  # API + both MCP servers in one container, same image as production
+  api:
+    build: .
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://reviewmate:reviewmate@postgres:5432/reviewmate
+      CORS_ORIGINS: http://localhost:5173
+      # From your shell, so it isn't stored on disk:  export GITHUB_TOKEN=$(gh auth token)
+      GITHUB_TOKEN: ${GITHUB_TOKEN:?export GITHUB_TOKEN first, e.g. export GITHUB_TOKEN=$(gh auth token)}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
 
 volumes:
   pgdata:
