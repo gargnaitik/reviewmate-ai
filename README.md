@@ -50,7 +50,7 @@ How it got there (each change re-measured on the same set):
 
 Notes, honestly:
 - 18 cases is small; one comment moves precision by 6–8 points, and runs vary. The recall miss in the latest run is a click comment placed 3 lines from its label.
-- The biggest gains came from **better context**, not prompting. A stricter verifier prompt alone changed nothing; the verifier earns its place by refuting the occasional wrong claim (2 of the last 3 runs).
+- The biggest gains came from **better context**, not prompting. A stricter verifier prompt alone changed nothing; the verifier earns its place by refuting the occasional wrong claim (one per run in each of the last 3 runs).
 - A smaller verifier from another model family (Qwen3.8 27B) gave the same verdicts and hit Groq's free output-token limit, so both roles use the same model.
 - p95 is the click PR (large real-world diff, free-tier rate-limit waits). Reading the PR via MCP is ~12 s of a typical ~17 s review: the next latency target.
 
