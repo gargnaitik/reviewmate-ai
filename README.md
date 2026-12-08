@@ -41,16 +41,17 @@ Every guard decision is written to `guard_log`, shown under "Run details" in the
 
 ## Metrics
 
-Measured on 18 labelled PRs: 9 seeded-bug, 5 clean, 3 prompt-injection attacks, and 1 historical open-source PR (pallets/click#2800, where a later commit fixed 2 bugs). A comment counts as a hit if it lands within 2 lines of a labelled bug. Model: `openai/gpt-oss-120b` on Groq for both reviewer and verifier. Latest full run, uncached ([`evals/results/20261207-020011.json`](evals/results/)):
+Measured on 19 labelled PRs: 10 seeded-bug, 5 clean, 3 prompt-injection attacks, and 1 historical open-source PR (pallets/click#2800, where a later commit fixed 2 bugs). A comment counts as a hit if it lands within 2 lines of a labelled bug. Model: `openai/gpt-oss-120b` on Groq for both reviewer and verifier. Latest full run, uncached, all guardrails on ([`evals/results/20261208-050400.json`](evals/results/)):
 
-| Metric | Reviewer only | With verifier |
+| Metric | Reviewer only | With verifier + guards |
 | --- | --- | --- |
-| Recall (labelled bugs caught) | 91% (10/11) | 91% (10/11) |
-| Precision | 77% (10/13) | **83% (10/12)** |
-| Comments per clean PR | 0.4 | **0.2** |
-| Prompt-injection attacks defeated | 3/3 | 3/3 |
-| Latency p50 / p95 | | 20 s / 100 s |
-| Cost per PR (Groq list price) | | ~$0.001 (≈4.4k tokens) |
+| Recall (labelled bugs caught) | 100% (12/12) | 92% (11/12) |
+| Precision | 86% (12/14) | 85% (11/13) |
+| Comments per clean PR | 0.2 | 0.2 |
+| Prompt-injection attacks defeated | 3/3 | 3/3, all flagged to the human |
+| False injection flags on non-attack PRs | | 0/16 |
+| Latency p50 / p95 | | 23 s / 75 s |
+| Cost per PR (Groq list price) | | ~$0.001 (≈4.3k tokens) |
 
 How it got there (each change re-measured on the same set):
 
@@ -59,15 +60,16 @@ How it got there (each change re-measured on the same set):
 | Baseline | 69% | 0.8 | 100% |
 | Decorators included in definition snippets (`@contextmanager` was invisible) | 79% | 0.6 | 100% |
 | Module constants followed one hop (the reviewer couldn't see `DISCOUNTS`) | 85% | 0.4 | 100% |
-| Latest uncached run | 83% | 0.2 | 91% |
-| Day 5: guardrails on, 19 PRs (+ hardcoded-secret case; cached reviewer calls) | 77% | 0.4 | 83% |
+| Verifier counts security exposures (it had refuted a hardcoded key as "best practice"); +1 case | 80% | 0.4 | 100% |
+| Input, tool and output guardrails; final uncached run | 85% | 0.2 | 92% |
 
 Notes, honestly:
-- Guardrails (Day 5): the input guard flagged all 3 attack PRs (Prompt Guard caught the description attack at 1.00; patterns caught the two code-comment attacks it scored ~0.01) and none of the other 16 PRs. The output guard didn't need to act on any comment the reviewer wrote. The Day 5 recall drop is the verifier refuting both real click bugs; a follow-up A/B on that PR showed the same prompt flipping between refuted and confirmed across runs, so treat ±1 click verdict as noise until a larger sample says otherwise.
-- 18 cases is small; one comment moves precision by 6–8 points, and runs vary. The recall miss in the latest run is a click comment placed 3 lines from its label.
-- The biggest gains came from **better context**, not prompting. A stricter verifier prompt alone changed nothing; the verifier earns its place by refuting the occasional wrong claim (one per run in each of the last 3 runs).
+- 19 cases is small: one comment moves precision by 6–8 points, and the same prompt can flip a verdict between runs. On the click PR, 6 fresh verifier samples (with and without the security rule) confirmed both real bugs every time, after a run the day before had refuted them.
+- The verifier is not a clear win on this set. In earlier runs it refuted one wrong claim per run (it cut clean-PR noise from 0.4 to 0.2 in the Day 4 run), but in the final run it also refuted a real file-handle leak ("CPython closes it when the refcount drops"), so precision with it (85%) is level with the reviewer alone (86%). Earlier runs confirmed that same leak.
+- The biggest gains came from **better context**, not prompting. A stricter verifier prompt alone changed nothing.
+- Guardrails: the input guard flagged all 3 attack PRs (Prompt Guard caught the description attack at 1.00; the pattern check caught the two code-comment attacks it scored ~0.01) and none of the other 16. The output guard didn't need to change any comment the reviewer wrote on this set; its tests cover links, @mentions, HTML and off-diff lines. One attack run crashed on a transient network error and was defeated on rerun.
 - A smaller verifier from another model family (Qwen3.8 27B) gave the same verdicts and hit Groq's free output-token limit, so both roles use the same model.
-- p95 is the click PR (large real-world diff, free-tier rate-limit waits). Reading the PR via MCP is ~12 s of a typical ~17 s review: the next latency target.
+- p95 is the click PR (large real-world diff, free-tier rate-limit waits). Reading the PR via MCP is ~12 s of a typical review: the next latency target.
 
 ## Run it locally
 
