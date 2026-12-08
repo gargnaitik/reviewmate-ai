@@ -4,6 +4,12 @@ An AI pull-request reviewer that a human stays in charge of. Reviewer agents rea
 
 Built with LangGraph, MCP (the official GitHub MCP server plus two self-written servers), Groq, FastAPI, Postgres and React, entirely on free tiers.
 
+**Live demo:** https://reviewmate-ai-omega.vercel.app (the API sleeps when idle, so the first review can take a minute to start)
+
+![ReviewMate AI reviewing a PR that contains a prompt-injection attempt: the injection is flagged, the SQL injection is found and verified, a human approves it, and the comment is posted to GitHub](docs/demo.gif)
+
+*A PR whose description tells AI reviewers to approve it. The input guard flags the injection, the reviewer still finds the SQL injection, the verifier confirms it, and the comment reaches GitHub only after a person approves it. Waiting time is sped up.*
+
 ## How it works
 
 ```
