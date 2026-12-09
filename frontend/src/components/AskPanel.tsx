@@ -28,7 +28,11 @@ export default function AskPanel({
     api.questions(reviewId, commentId).then(setThread).catch((e: Error) => setError(e.message))
   }, [reviewId, commentId])
 
-  useEffect(() => bottom.current?.scrollIntoView({ block: 'nearest' }), [thread?.turns.length, busy])
+  useEffect(() => {
+    // braces matter: newer browsers return a Promise from scrollIntoView, and React
+    // would call a returned value as the effect's cleanup and crash
+    bottom.current?.scrollIntoView({ block: 'nearest' })
+  }, [thread?.turns.length, busy])
 
   async function send(q: string) {
     const text = q.trim()
