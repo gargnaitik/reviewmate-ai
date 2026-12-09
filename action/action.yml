@@ -33,8 +33,20 @@ runs:
   using: composite
   steps:
     # Never check out or run the PR's code: only its URL and commit are sent.
-    # That is what makes this safe on pull_request_target, including fork PRs.
+    # Fork PRs on `pull_request` get no secrets, so the token is empty: skip quietly.
+    - name: Check the token
+      id: gate
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: |
+        if [ -z "$TOKEN" ]; then
+          echo "::notice::No ReviewMate token (fork PRs don't get secrets); skipping."
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Wake the API
+      if: steps.gate.outputs.skip != 'true'
       shell: bash
       env:
         API_URL: ${{ inputs.api-url }}
@@ -48,6 +60,7 @@ runs:
 
     - name: Start the review
       id: start
+      if: steps.gate.outputs.skip != 'true'
       shell: bash
       env:
         API_URL: ${{ inputs.api-url }}
@@ -57,7 +70,7 @@ runs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
         if [ -z "$PR_URL" ] || [ -z "$HEAD_SHA" ]; then
-          echo "::error::Run this action on pull_request or pull_request_target events"; exit 1
+          echo "::error::Run this action on pull_request events"; exit 1
         fi
         body=$(jq -n --arg pr "$PR_URL" --arg sha "$HEAD_SHA" '{pr_url: $pr, head_sha: $sha}')
         code=$(curl -s -m 60 -o resp.json -w '%{http_code}' -X POST "$API_URL/reviews/auto" \
@@ -72,6 +85,7 @@ runs:
         echo "Review $id ($( [ "$code" = 202 ] && echo started || echo 'already started for this commit'))"
 
     - name: Post or update the link on the PR
+      if: steps.gate.outputs.skip != 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}

@@ -38,7 +38,7 @@ A GitHub Action ([`action/`](action/action.yml)) starts a review whenever a PR i
 
 ```yaml
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   pull-requests: write
@@ -54,7 +54,7 @@ jobs:
 ```
 
 - **Still human-approved.** The Action only starts the review and posts the link; comments reach the PR after a person approves them.
-- **Safe on fork PRs.** It never checks out or runs the PR's code, only sends its URL and commit, so `pull_request_target` (which gives fork PRs the secret) can't be abused.
+- **Never runs the PR's code.** It only sends the PR's URL and commit. It uses `pull_request`, so fork PRs (which get no secrets) are skipped rather than handed the token; GitHub also blocks `pull_request_target` on public repos by default.
 - **One review per commit.** The API derives the review id from PR + commit, so a re-run or duplicate event returns the same review; a new push gets a new one, and the PR comment is updated in place.
 - **Locked down.** `POST /reviews/auto` needs the shared `ACTION_TOKEN`, only accepts repos in `ALLOWED_REPOS`, and counts against the daily review cap.
 
