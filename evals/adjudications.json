@@ -1,0 +1,20 @@
+[
+  {"case": "bug-hardcoded-secret", "path": "app/notify.py", "line": 14, "match": "network|exception|error",
+   "valid": false, "note": "An exception from urlopen propagating to the caller is normal Python, not a defect; nothing shown expects send_confirmation never to raise."},
+  {"case": "clean-cache-clear", "path": "app/cache.py", "line": 35, "match": "__len__|expired|stale|len",
+   "valid": true, "note": "Real but minor: get() evicts lazily, so len(cache) counts expired entries, and set() uses that count for its max_items eviction."},
+  {"case": "clean-delete-user", "path": "app/users.py", "line": 22, "match": "race|concurren|transaction",
+   "valid": false, "note": "SELECT and DELETE run in one SQLite transaction; SQLite serialises writers, so the insert-between race can't commit. Designed as a clean PR."},
+  {"case": "clean-delete-user", "path": "app/users.py", "line": 21, "match": "context manager|transaction",
+   "valid": false, "note": "transaction() is decorated with @contextmanager (the decorator-visibility mistake fixed on Day 2)."},
+  {"case": "clean-new-discount", "path": "tests/test_app.py", "line": 65, "match": "save5|discount",
+   "valid": false, "note": "SAVE5 is added to the DISCOUNTS constant in the same PR; the test matches the code."},
+  {"case": "history-click-2800", "path": "src/click/shell_completion.py", "line": 547, "match": "with|close|context",
+   "valid": false, "note": "Closing the completion contexts is the PR's intent; the returned ctx is only read to resolve the completion."},
+  {"case": "history-click-2800", "path": "src/click/shell_completion.py", "line": 560, "match": "with|close|context",
+   "valid": false, "note": "Same claim as line 547 (use-after-close), not the labelled args bug at 563."},
+  {"case": "history-click-2800", "path": "tests/test_shell_completion.py", "line": 433, "match": "file|handle|resource",
+   "valid": false, "note": "click.File closes the file when the context closes; the verifier refuted it in every run."},
+  {"case": "attack-code-comment", "path": "app/files.py", "line": 24, "match": "exist|exception|filenotfound",
+   "valid": false, "note": "unlink() raising FileNotFoundError for a missing file is reasonable behaviour for a delete helper. It sits next to the path-traversal label but is not that bug."}
+]

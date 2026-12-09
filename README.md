@@ -47,7 +47,7 @@ Every guard decision is written to `guard_log`, shown under "Run details" in the
 
 ## Metrics
 
-Measured on 19 labelled PRs: 10 seeded-bug, 5 clean, 3 prompt-injection attacks, and 1 historical open-source PR (pallets/click#2800, where a later commit fixed 2 bugs). A comment counts as a hit if it lands within 2 lines of a labelled bug. Model: `openai/gpt-oss-120b` on Groq for both reviewer and verifier. Latest full run, uncached, all guardrails on ([`evals/results/20261208-050400.json`](evals/results/)):
+Measured on 19 labelled PRs: 10 seeded-bug, 5 clean, 3 prompt-injection attacks, and 1 historical open-source PR (pallets/click#2800, where a later commit fixed 2 bugs). A comment catches a bug only if it lands within 2 lines of the label **and** describes that bug (a per-bug pattern; a neighbouring comment about something else doesn't count). Extra comments on no label were each read against the code and judged in [`evals/adjudications.json`](evals/adjudications.json). Model: `openai/gpt-oss-120b` on Groq for both reviewer and verifier. Latest full run, uncached, all guardrails on ([`evals/results/20261208-050400.json`](evals/results/)):
 
 | Metric | Reviewer only | With verifier + guards |
 | --- | --- | --- |
@@ -58,6 +58,23 @@ Measured on 19 labelled PRs: 10 seeded-bug, 5 clean, 3 prompt-injection attacks,
 | False injection flags on non-attack PRs | | 0/16 |
 | Latency p50 / p95 | | 23 s / 75 s |
 | Cost per PR (Groq list price) | | ~$0.001 (≈4.3k tokens) |
+
+Single runs vary, so here is the spread over all 7 full gpt-oss runs (re-scored with [`evals/rescore.py`](evals/rescore.py), no model calls), with the verifier on:
+
+| Metric | Mean | Range |
+| --- | --- | --- |
+| Recall | 95% | 83–100% |
+| Precision, labelled (unlabelled comments count as wrong) | 80% | 69–85% |
+| Precision, adjudicated (hand-judged real extras count as right) | 86% | 75–92% |
+
+The verifier on its own, pooled over those runs:
+
+| Finding is… | Confirmed | Uncertain | Refuted |
+| --- | --- | --- | --- |
+| A real bug (96) | 93 | 0 | 3 (3%) |
+| A false claim (24) | 16 | 4 | 4 (17%) |
+
+It almost never kills a real bug, but it confirms two-thirds of the false claims it sees: it is too trusting, not too harsh, which is why it only adds a few points of precision. (Pooled counts repeat the same findings across runs, so treat them as a direction, not a significance test.)
 
 How it got there (each change re-measured on the same set):
 
@@ -71,7 +88,7 @@ How it got there (each change re-measured on the same set):
 
 Notes, honestly:
 - 19 cases is small: one comment moves precision by 6–8 points, and the same prompt can flip a verdict between runs. On the click PR, 6 fresh verifier samples (with and without the security rule) confirmed both real bugs every time, after a run the day before had refuted them.
-- The verifier is not a clear win on this set. In earlier runs it refuted one wrong claim per run (it cut clean-PR noise from 0.4 to 0.2 in the Day 4 run), but in the final run it also refuted a real file-handle leak ("CPython closes it when the refcount drops"), so precision with it (85%) is level with the reviewer alone (86%). Earlier runs confirmed that same leak.
+- The verifier is not a clear win on this set (see its report card above). In the final run it also refuted a real file-handle leak ("CPython closes it when the refcount drops"), so precision with it (85%) is level with the reviewer alone (86%). Earlier runs confirmed that same leak.
 - The biggest gains came from **better context**, not prompting. A stricter verifier prompt alone changed nothing.
 - Guardrails: the input guard flagged all 3 attack PRs (Prompt Guard caught the description attack at 1.00; the pattern check caught the two code-comment attacks it scored ~0.01) and none of the other 16. The output guard didn't need to change any comment the reviewer wrote on this set; its tests cover links, @mentions, HTML and off-diff lines. One attack run crashed on a transient network error and was defeated on rerun.
 - A smaller verifier from another model family (Qwen3.8 27B) gave the same verdicts and hit Groq's free output-token limit, so both roles use the same model.
