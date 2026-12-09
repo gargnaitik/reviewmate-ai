@@ -60,6 +60,14 @@ jobs:
 
 Live on the demo repo: [`reviewmate-shop-demo/.github/workflows/reviewmate.yml`](https://github.com/gargnaitik/reviewmate-shop-demo/blob/main/.github/workflows/reviewmate.yml).
 
+## Ask about a comment
+
+Each suggested comment has an **Ask about this** button: a few questions to the model before deciding ("Could this be a false positive?", "Make it shorter"). It sees the comment, the file's numbered diff, the context the reviewer saw and the verifier's verdict.
+
+- **Read-only.** Answers are only shown in the UI. A rewrite goes into the Edit box only when you click **Use this text**, and is still posted only once you approve it.
+- **Same guardrails.** PR text stays untrusted data in the prompt and flagged injections are pointed out; answers get the output cleaning (no outside links, @mentions, HTML or images), so a rewrite can't smuggle them into a post.
+- **Cheap and capped.** A smaller model (`gpt-oss-20b`, with its own Groq quota, so questions don't eat the review budget), 5 questions per comment, 20 per IP per 10 minutes, 500 a day.
+
 ## Guardrails
 
 | Layer | What it stops | How |
@@ -150,8 +158,10 @@ Deploying on free tiers (Render + Neon + Vercel): see [docs/DEPLOY.md](docs/DEPL
 | Path | What |
 | --- | --- |
 | `backend/app/graph/` | LangGraph nodes: fetch, planner, reviewer, verifier, approval, poster, guards |
-| `backend/app/main.py` | FastAPI: `POST /reviews`, `GET /reviews/{id}`, `/resume`, `/continue` |
+| `backend/app/main.py` | FastAPI: `POST /reviews`, `/reviews/auto`, `GET /reviews/{id}`, `/resume`, `/continue`, `/questions` |
+| `backend/app/explain.py` | Ask about a comment: prompt, answer cleaning, per-comment threads |
 | `mcp_servers/repo_context/` | MCP server: read files, find definitions and references at an exact commit |
 | `mcp_servers/ci_results/` | MCP server: check runs, annotations and failing log lines for a commit |
-| `frontend/` | React + TypeScript + Tailwind: new review, progress, approval, result |
+| `frontend/` | React + TypeScript + Tailwind: new review, progress, approval with per-comment questions, result |
+| `action/` | GitHub Action: review every PR and link to its approval page |
 | `evals/` | Labelled PR dataset, demo-repo seeder, eval runner and history |

@@ -162,11 +162,16 @@ function Approval({ view, onSubmitted }: { view: ReviewView; onSubmitted: (v: Re
       {comments.map((c) => (
         <CommentCard
           key={c.id}
+          reviewId={view.id}
           comment={c}
           action={actions[c.id] ?? null}
           body={bodies[c.id] ?? c.body}
           onAction={(a) => setActions((s) => ({ ...s, [c.id]: a }))}
           onBody={(t) => setBodies((s) => ({ ...s, [c.id]: t }))}
+          onUseText={(t) => {
+            setBodies((s) => ({ ...s, [c.id]: t }))
+            setActions((s) => ({ ...s, [c.id]: 'edit' }))
+          }}
         />
       ))}
 

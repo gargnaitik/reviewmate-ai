@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     # The reviewer does the hard reasoning, so it gets the largest free model.
     reviewer_model: str = "openai/gpt-oss-120b"
     verifier_model: str = "openai/gpt-oss-120b"
+    # "Ask about this comment" chat: a smaller model with its own Groq quota, so
+    # questions can't eat into the token budget reviews run on.
+    explainer_model: str = "openai/gpt-oss-20b"
 
     # Official GitHub MCP server (hosted, streamable HTTP). Empty token = use `gh auth token`.
     github_token: str = ""
@@ -55,6 +58,11 @@ class Settings(BaseSettings):
     reviews_per_ip: int = 5
     reviews_window_s: int = 600
     reviews_per_day: int = 100
+    # "Ask about this comment" limits (app/explain.py)
+    questions_per_comment: int = 5
+    questions_per_ip: int = 20
+    questions_window_s: int = 600
+    questions_per_day: int = 500
 
     @property
     def allowed_repo_set(self) -> set[str]:

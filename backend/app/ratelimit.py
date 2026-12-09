@@ -26,8 +26,8 @@ def client_ip(request: Request) -> str:
 
 
 class RateLimiter:
-    def __init__(self, per_ip: int, window_s: int, per_day: int, clock=time.monotonic) -> None:
-        self.per_ip, self.window_s, self.per_day, self.clock = per_ip, window_s, per_day, clock
+    def __init__(self, per_ip: int, window_s: int, per_day: int, clock=time.monotonic, what: str = "reviews") -> None:
+        self.per_ip, self.window_s, self.per_day, self.clock, self.what = per_ip, window_s, per_day, clock, what
         self.hits: dict[str, deque[float]] = defaultdict(deque)
         self.day: tuple[int, int] = (0, 0)  # (day number, count)
 
@@ -37,7 +37,7 @@ class RateLimiter:
         today = int(time.time() // 86400)
         day, count = self.day if self.day[0] == today else (today, 0)
         if count >= self.per_day:
-            raise HTTPException(429, "Daily review limit reached for this demo; try again tomorrow.",
+            raise HTTPException(429, f"This demo's daily limit for {self.what} is used up; try again tomorrow.",
                                 headers={"Retry-After": "3600"})
         self.day = (day, count + 1)
 
@@ -48,12 +48,12 @@ class RateLimiter:
             q.popleft()
         if len(q) >= self.per_ip:
             retry = int(self.window_s - (now - q[0])) + 1
-            raise HTTPException(429, f"Too many reviews from you; try again in {retry}s.",
+            raise HTTPException(429, f"Too many {self.what} from you; try again in {retry}s.",
                                 headers={"Retry-After": str(retry)})
         today = int(time.time() // 86400)
         day, count = self.day if self.day[0] == today else (today, 0)
         if count >= self.per_day:
-            raise HTTPException(429, "Daily review limit reached for this demo; try again tomorrow.",
+            raise HTTPException(429, f"This demo's daily limit for {self.what} is used up; try again tomorrow.",
                                 headers={"Retry-After": "3600"})
         q.append(now)
         self.day = (day, count + 1)

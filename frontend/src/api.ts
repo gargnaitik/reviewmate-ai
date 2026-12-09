@@ -86,6 +86,19 @@ export interface Decision {
   body?: string
 }
 
+export interface QuestionTurn {
+  question: string
+  answer: string
+  revised_comment: string | null
+  flagged: string | null
+}
+
+export interface QuestionThread {
+  comment_id: string
+  turns: QuestionTurn[]
+  remaining: number
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
@@ -114,5 +127,14 @@ export const api = {
       body: JSON.stringify({ decisions }),
     }),
   continue: (id: string) => request<ReviewView>(`/reviews/${encodeURIComponent(id)}/continue`, { method: 'POST' }),
+  questions: (id: string, comment_id: string) =>
+    request<QuestionThread>(
+      `/reviews/${encodeURIComponent(id)}/questions?comment_id=${encodeURIComponent(comment_id)}`,
+    ),
+  ask: (id: string, comment_id: string, question: string) =>
+    request<QuestionThread>(`/reviews/${encodeURIComponent(id)}/questions`, {
+      method: 'POST',
+      body: JSON.stringify({ comment_id, question }),
+    }),
   health: () => request<{ status: string }>('/health'),
 }

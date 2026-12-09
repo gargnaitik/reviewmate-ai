@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from app.config import get_settings
 
-ModelRole = Literal["reviewer", "verifier"]
+ModelRole = Literal["reviewer", "verifier", "explainer"]
 T = TypeVar("T", bound=BaseModel)
 log = logging.getLogger("reviewmate.llm")
 
@@ -26,6 +26,9 @@ def get_llm(role: ModelRole = "reviewer") -> BaseChatModel:
     s = get_settings()
     if not s.groq_api_key:
         raise RuntimeError("GROQ_API_KEY is not set. Put it in backend/.env (see .env.example).")
+    if role == "explainer":  # answers a question in a few sentences: short and cheap
+        return ChatGroq(model=s.explainer_model, api_key=s.groq_api_key, temperature=0.2, max_retries=2,
+                        max_tokens=1_500, reasoning_effort="low")
     model = {"reviewer": s.reviewer_model, "verifier": s.verifier_model}[role]
     return ChatGroq(model=model, api_key=s.groq_api_key, temperature=0, max_retries=3)
 
@@ -37,7 +40,7 @@ def _cache_path(role: ModelRole, schema: type[BaseModel], prompt: str) -> Path |
     if not root:
         return None
     s = get_settings()
-    model = {"reviewer": s.reviewer_model, "verifier": s.verifier_model}[role]
+    model = {"reviewer": s.reviewer_model, "verifier": s.verifier_model, "explainer": s.explainer_model}[role]
     key = hashlib.sha256(f"{model}\0{schema.__name__}\0{prompt}".encode()).hexdigest()
     return Path(root) / f"{key}.json"
 

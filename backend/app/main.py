@@ -5,6 +5,8 @@
     GET  /reviews/{id}            status, progress, comments to approve, result (poll this)
     POST /reviews/{id}/resume     approve / edit / reject each suggested comment
     POST /reviews/{id}/continue   pick up a run that was cut off (restart, failed post)
+    GET  /reviews/{id}/questions  the Q&A about one suggested comment (?comment_id=)
+    POST /reviews/{id}/questions  ask about one suggested comment (read-only, rate-limited)
     GET  /health
 
 A review takes 15-60s, so runs happen in background tasks. The source of truth
@@ -27,6 +29,8 @@ from pydantic import BaseModel, Field
 
 from app.checkpointer import postgres_checkpointer
 from app.config import get_settings
+from app.explain import Thread, ThreadStore
+from app.explain import answer as explain_answer
 from app.graph.approval import validate_decisions
 from app.graph.build import build_graph
 from app.graph.fetch import parse_pr_url
@@ -114,6 +118,9 @@ async def lifespan(app: FastAPI):
         app.state.graph = build_graph(checkpointer=saver, approval=True)
         app.state.runner = Runner()
         app.state.limiter = RateLimiter(s.reviews_per_ip, s.reviews_window_s, s.reviews_per_day)
+        app.state.ask_limiter = RateLimiter(s.questions_per_ip, s.questions_window_s, s.questions_per_day,
+                                            what="questions")
+        app.state.threads = ThreadStore()
         yield
         for t in app.state.runner.tasks.values():
             t.cancel()
@@ -264,6 +271,51 @@ async def continue_review(rid: str) -> ReviewView:
             raise HTTPException(409, f"review is {status}; nothing to continue")
         runner.start(rid, app.state.graph.ainvoke(None, config_for(rid)))
     return ReviewView(id=rid, status="running", review=view.review)
+
+
+class Question(BaseModel):
+    comment_id: str = Field(min_length=1, max_length=300)
+    question: str = Field(min_length=2, max_length=500)
+
+
+async def comment_for(rid: str, cid: str):
+    status, _, state = await load(rid)
+    if state is None or status == "running":
+        raise HTTPException(409, "The review is still running; ask once its comments are ready.")
+    f = next((c for c in state.comments if c.id == cid), None)
+    if f is None:
+        raise HTTPException(404, "No such comment in this review.")
+    return state, f
+
+
+def thread_view(rid: str, cid: str) -> Thread:
+    turns = app.state.threads.get(rid, cid)
+    return Thread(comment_id=cid, turns=turns, remaining=max(0, get_settings().questions_per_comment - len(turns)))
+
+
+@app.get("/reviews/{rid}/questions", response_model=Thread)
+async def get_questions(rid: str, comment_id: str) -> Thread:
+    await comment_for(rid, comment_id)
+    return thread_view(rid, comment_id)
+
+
+@app.post("/reviews/{rid}/questions", response_model=Thread)
+async def ask_question(rid: str, body: Question, request: Request) -> Thread:
+    """Ask about one suggested comment. Read-only: nothing is posted or changed."""
+    state, f = await comment_for(rid, body.comment_id)
+    async with app.state.runner.lock(f"{rid}|questions|{f.id}"):  # so two quick asks can't pass the cap
+        history = app.state.threads.get(rid, f.id)
+        cap = get_settings().questions_per_comment
+        if len(history) >= cap:
+            raise HTTPException(429, f"That's the limit of {cap} questions for this comment.")
+        app.state.ask_limiter.check(client_ip(request))
+        try:
+            turn = await explain_answer(state, f, body.question.strip(), history)
+        except Exception as e:  # noqa: BLE001
+            log.warning("question about %s/%s failed: %s", rid, f.id, str(e)[:200])
+            raise HTTPException(502, "Couldn't get an answer right now; try again in a minute.") from e
+        app.state.threads.add(rid, f.id, turn)
+    return thread_view(rid, f.id)
 
 
 @app.get("/health")

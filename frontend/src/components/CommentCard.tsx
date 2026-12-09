@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import type { Action, ExcerptLine, Severity, SuggestedComment } from '../api'
+import AskPanel from './AskPanel'
 
 const SEVERITY: Record<Severity, string> = {
   critical: 'bg-red-100 text-red-800',
@@ -52,14 +54,17 @@ export function DiffExcerpt({ lines, focus }: { lines: ExcerptLine[]; focus: num
 }
 
 interface Props {
+  reviewId: string
   comment: SuggestedComment
   action: Action | null
   body: string
   onAction: (a: Action) => void
   onBody: (text: string) => void
+  onUseText: (text: string) => void
 }
 
-export default function CommentCard({ comment: c, action, body, onAction, onBody }: Props) {
+export default function CommentCard({ reviewId, comment: c, action, body, onAction, onBody, onUseText }: Props) {
+  const [asking, setAsking] = useState(false)
   const ring =
     action === 'approve' || action === 'edit'
       ? 'border-emerald-300 ring-1 ring-emerald-200'
@@ -122,7 +127,17 @@ export default function CommentCard({ comment: c, action, body, onAction, onBody
             {label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setAsking((v) => !v)}
+          aria-expanded={asking}
+          className="ml-auto rounded-lg px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+        >
+          {asking ? 'Hide questions' : 'Ask about this'}
+        </button>
       </footer>
+
+      {asking && <AskPanel reviewId={reviewId} commentId={c.id} onUseText={onUseText} />}
     </article>
   )
 }
