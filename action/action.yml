@@ -1,0 +1,99 @@
+name: ReviewMate AI review
+description: >
+  Start a ReviewMate AI review when a pull request is opened or updated, and
+  post a link where a person approves, edits or rejects each suggested comment.
+  Nothing is posted to the PR without that approval.
+branding:
+  icon: check-circle
+  color: purple
+
+inputs:
+  api-url:
+    description: ReviewMate API base URL, e.g. https://reviewmate-ai-api.onrender.com
+    required: true
+  app-url:
+    description: ReviewMate web app URL, used for the approval link
+    required: true
+  token:
+    description: Shared secret; must equal the API's ACTION_TOKEN. Store it as a repository secret.
+    required: true
+  github-token:
+    description: Token used to post the link comment (needs pull-requests write)
+    default: ${{ github.token }}
+
+outputs:
+  review-id:
+    description: The review's id
+    value: ${{ steps.start.outputs.id }}
+  review-url:
+    description: Link to approve the review
+    value: ${{ steps.start.outputs.url }}
+
+runs:
+  using: composite
+  steps:
+    # Never check out or run the PR's code: only its URL and commit are sent.
+    # That is what makes this safe on pull_request_target, including fork PRs.
+    - name: Wake the API
+      shell: bash
+      env:
+        API_URL: ${{ inputs.api-url }}
+      run: |
+        # Free hosting sleeps when idle; the first request can take ~1 minute.
+        for i in $(seq 1 18); do
+          if curl -sf -m 20 "$API_URL/health" >/dev/null; then echo "API is up"; exit 0; fi
+          echo "waiting for the API ($i/18)"; sleep 10
+        done
+        echo "::error::ReviewMate API did not respond at $API_URL/health"; exit 1
+
+    - name: Start the review
+      id: start
+      shell: bash
+      env:
+        API_URL: ${{ inputs.api-url }}
+        APP_URL: ${{ inputs.app-url }}
+        TOKEN: ${{ inputs.token }}
+        PR_URL: ${{ github.event.pull_request.html_url }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        if [ -z "$PR_URL" ] || [ -z "$HEAD_SHA" ]; then
+          echo "::error::Run this action on pull_request or pull_request_target events"; exit 1
+        fi
+        body=$(jq -n --arg pr "$PR_URL" --arg sha "$HEAD_SHA" '{pr_url: $pr, head_sha: $sha}')
+        code=$(curl -s -m 60 -o resp.json -w '%{http_code}' -X POST "$API_URL/reviews/auto" \
+          -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$body")
+        if [ "$code" != "200" ] && [ "$code" != "202" ]; then
+          echo "::error::ReviewMate API returned $code: $(jq -r '.detail // .' resp.json 2>/dev/null | head -c 300)"
+          exit 1
+        fi
+        id=$(jq -r .id resp.json)
+        echo "id=$id" >> "$GITHUB_OUTPUT"
+        echo "url=${APP_URL%/}/#/reviews/$id" >> "$GITHUB_OUTPUT"
+        echo "Review $id ($( [ "$code" = 202 ] && echo started || echo 'already started for this commit'))"
+
+    - name: Post or update the link on the PR
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        URL: ${{ steps.start.outputs.url }}
+      run: |
+        marker='<!-- reviewmate-auto -->'
+        body="$marker
+        ### ReviewMate AI
+        Reviewing commit \`${HEAD_SHA:0:7}\`. **[Open the review]($URL)**
+
+        It usually takes about a minute (longer if the API was asleep). There you approve, edit or reject each suggested comment; nothing is posted to this PR until a person does."
+        body=$(printf '%s\n' "$body" | sed 's/^        //')
+        # One comment per PR, updated on every push. Only our own bot's comment counts,
+        # so nobody can hijack the link by pasting the marker into theirs.
+        existing=$(gh api "repos/$REPO/issues/$NUMBER/comments" --paginate \
+          --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id" | head -n1)
+        if [ -n "$existing" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$existing" -f body="$body" >/dev/null && echo "updated comment $existing"
+        else
+          gh api "repos/$REPO/issues/$NUMBER/comments" -f body="$body" >/dev/null && echo "posted comment"
+        fi
+        echo "ReviewMate review: $URL" >> "$GITHUB_STEP_SUMMARY"

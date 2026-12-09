@@ -32,6 +32,34 @@ PR URL ─► fetch_pr ─► guard_input ─► planner ──Send──► rev
 - **PR code never runs on the server.** Tests run in GitHub Actions, and the agent reads the results through the Checks API.
 - **Execution is durable.** Every step is checkpointed in Postgres. A review paused for approval, or cut off mid-run, picks up where it stopped (`POST /reviews/{id}/continue`). Posting carries a hidden marker per run, so a retry can't post twice.
 
+## Automatic review on every PR
+
+A GitHub Action ([`action/`](action/action.yml)) starts a review whenever a PR is opened or updated, and keeps one comment on the PR with a link to approve it:
+
+```yaml
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  pull-requests: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: gargnaitik/reviewmate-ai/action@main
+        with:
+          api-url: https://reviewmate-ai-api.onrender.com
+          app-url: https://reviewmate-ai-omega.vercel.app
+          token: ${{ secrets.REVIEWMATE_TOKEN }}
+```
+
+- **Still human-approved.** The Action only starts the review and posts the link; comments reach the PR after a person approves them.
+- **Safe on fork PRs.** It never checks out or runs the PR's code, only sends its URL and commit, so `pull_request_target` (which gives fork PRs the secret) can't be abused.
+- **One review per commit.** The API derives the review id from PR + commit, so a re-run or duplicate event returns the same review; a new push gets a new one, and the PR comment is updated in place.
+- **Locked down.** `POST /reviews/auto` needs the shared `ACTION_TOKEN`, only accepts repos in `ALLOWED_REPOS`, and counts against the daily review cap.
+
+Live on the demo repo: [`reviewmate-shop-demo/.github/workflows/reviewmate.yml`](https://github.com/gargnaitik/reviewmate-shop-demo/blob/main/.github/workflows/reviewmate.yml).
+
 ## Guardrails
 
 | Layer | What it stops | How |

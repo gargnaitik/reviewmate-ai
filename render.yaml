@@ -23,6 +23,8 @@ services:
         value: gargnaitik/reviewmate-shop-demo
       - key: CORS_ORIGINS
         sync: false                 # the Vercel URL, e.g. https://reviewmate-ai.vercel.app
+      - key: ACTION_TOKEN
+        sync: false                 # shared secret for the GitHub Action (same value as the repo secret REVIEWMATE_TOKEN)
       - key: LANGSMITH_API_KEY
         sync: false
       - key: LANGSMITH_TRACING

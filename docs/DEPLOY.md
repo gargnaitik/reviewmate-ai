@@ -48,6 +48,15 @@ Tables are created on first start (`AsyncPostgresSaver.setup()`).
 3. Approve a comment and check it appears on the PR.
 4. Find the run in LangSmith by its review id (`metadata.thread_id`).
 
+## 6. Automatic reviews (GitHub Action, optional)
+
+1. Generate a random secret: `openssl rand -hex 32`.
+2. Render → `ACTION_TOKEN` = that secret (redeploys).
+3. On the repo to review: Settings → Secrets and variables → Actions → `REVIEWMATE_TOKEN` = the same secret.
+4. Add the workflow from the README ("Automatic review on every PR") as `.github/workflows/reviewmate.yml`.
+
+Open or push to a PR: a comment with the approval link appears within a minute or two (the API may need to wake up first).
+
 ## Local equivalents
 
 ```bash

@@ -31,6 +31,16 @@ class RateLimiter:
         self.hits: dict[str, deque[float]] = defaultdict(deque)
         self.day: tuple[int, int] = (0, 0)  # (day number, count)
 
+    def check_day(self) -> None:
+        """Only the global daily cap: for the authenticated GitHub Action, whose
+        requests all come from GitHub's runners, so a per-IP window makes no sense."""
+        today = int(time.time() // 86400)
+        day, count = self.day if self.day[0] == today else (today, 0)
+        if count >= self.per_day:
+            raise HTTPException(429, "Daily review limit reached for this demo; try again tomorrow.",
+                                headers={"Retry-After": "3600"})
+        self.day = (day, count + 1)
+
     def check(self, ip: str) -> None:
         now = self.clock()
         q = self.hits[ip]

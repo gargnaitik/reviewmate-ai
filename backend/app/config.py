@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     # refused for any repo not listed, so an empty list means nothing is posted.
     allowed_repos: str = ""
     cors_origins: str = "http://localhost:5173"
+    # Shared secret for POST /reviews/auto (the GitHub Action). Empty = endpoint off.
+    action_token: str = ""
     # Public API limits: every review spends free-tier LLM tokens
     reviews_per_ip: int = 5
     reviews_window_s: int = 600

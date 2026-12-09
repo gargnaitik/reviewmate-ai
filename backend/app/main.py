@@ -1,6 +1,7 @@
 """ReviewMate API.
 
     POST /reviews                 start a review of a PR URL; returns its id at once (202)
+    POST /reviews/auto            same, for the GitHub Action: token-protected, one review per commit
     GET  /reviews/{id}            status, progress, comments to approve, result (poll this)
     POST /reviews/{id}/resume     approve / edit / reject each suggested comment
     POST /reviews/{id}/continue   pick up a run that was cut off (restart, failed post)
@@ -12,12 +13,14 @@ is why a review paused for approval survives a restart.
 """
 
 import asyncio
+import hmac
 import logging
+import re
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.types import Command
 from pydantic import BaseModel, Field
@@ -43,6 +46,20 @@ STAGES = {"fetch_pr": "Reading the pull request", "guard_input": "Checking input
 
 class CreateReview(BaseModel):
     pr_url: str = Field(min_length=20, max_length=300, examples=["https://github.com/owner/repo/pull/1"])
+
+
+class AutoReview(BaseModel):
+    pr_url: str = Field(min_length=20, max_length=300)
+    head_sha: str = Field(pattern=r"^[0-9a-f]{40}$", description="The commit the Action was triggered for")
+
+
+# Review ids for the Action are derived from PR + commit, so a re-run (or a
+# duplicate webhook) for the same commit finds the existing review.
+AUTO_NAMESPACE = uuid.UUID("5d3c7a52-6a64-4c1f-9f0e-1b7f3c2a9e41")
+
+
+def auto_review_id(owner: str, repo: str, number: int, sha: str) -> str:
+    return str(uuid.uuid5(AUTO_NAMESPACE, f"{owner}/{repo}#{number}@{sha}".lower()))
 
 
 class ReviewView(BaseModel):
@@ -178,6 +195,40 @@ async def create_review(body: CreateReview, request: Request) -> ReviewView:
     app.state.limiter.check(client_ip(request))
     rid = str(uuid.uuid4())
     app.state.runner.start(rid, app.state.graph.ainvoke({"pr_url": body.pr_url.strip()}, config_for(rid)))
+    return ReviewView(id=rid, status="running", stage=STAGES["fetch_pr"])
+
+
+@app.post("/reviews/auto", status_code=202, response_model=ReviewView)
+async def auto_review(body: AutoReview, response: Response, authorization: str = Header(default="")) -> ReviewView:
+    """Called by the ReviewMate GitHub Action when a PR is opened or updated.
+    Starts (or returns) the review for that commit; a person still approves
+    every comment in the UI before anything is posted."""
+    expected = get_settings().action_token
+    if not expected:
+        raise HTTPException(503, "Automatic reviews are not enabled on this server (ACTION_TOKEN unset).")
+    token = re.sub(r"(?i)^bearer\s+", "", authorization.strip())
+    if not hmac.compare_digest(token.encode(), expected.encode()):
+        raise HTTPException(401, "Bad or missing token.")
+    try:
+        owner, repo, number = parse_pr_url(body.pr_url)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    allowed = get_settings().allowed_repo_set
+    if f"{owner}/{repo}".lower() not in allowed:
+        raise HTTPException(403, f"{owner}/{repo} isn't in ALLOWED_REPOS.")
+
+    rid = auto_review_id(owner, repo, number, body.head_sha)
+    runner = app.state.runner
+    async with runner.lock(rid):
+        try:
+            _, view, _ = await load(rid)
+            response.status_code = 200  # already started for this commit
+            return view
+        except HTTPException as e:
+            if e.status_code != 404:
+                raise
+        app.state.limiter.check_day()
+        runner.start(rid, app.state.graph.ainvoke({"pr_url": body.pr_url.strip()}, config_for(rid)))
     return ReviewView(id=rid, status="running", stage=STAGES["fetch_pr"])
 
 
